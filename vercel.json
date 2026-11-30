@@ -4,6 +4,7 @@
     { "source": "/(.*)", "destination": "/api/index" }
   ],
   "crons": [
-    { "path": "/api/cron/seguimiento", "schedule": "0 14 * * *" }
+    { "path": "/api/cron/seguimiento", "schedule": "0 14 * * *" },
+    { "path": "/api/cron/vigilar-agente-netsuite", "schedule": "*/30 * * * *" }
   ]
 }

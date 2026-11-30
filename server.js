@@ -6356,6 +6356,48 @@ app.get('/api/cron/seguimiento', ar(async (req, res) => {
   res.json({ creadas, revisados: { negocios: negocios.length, cotizaciones: cotizaciones.length } });
 }));
 
+// ---------- Vigilante del agente NetSuite (Vercel Cron) ----------
+// El agente corre en la Mac de Ramon y registra su URL vigente cada 5 min (ver
+// tunel_agente_netsuite.js). Varias veces (2026-11-25, 26, 27 y 30) la Mac se quedo sin energia
+// (sueno repetido o apagado total por bateria agotada) y nadie se enteraba hasta toparse con "El
+// servicio del agente NetSuite no esta respondiendo" al usar el boton "Actualizar". Este chequeo
+// corre DESDE Vercel (no depende de que la Mac este prendida) y, si el ultimo registro es
+// demasiado viejo, crea una Tarea (Pendiente, sincronizada a Google Tasks si esta conectado) para
+// enterarse sin tener que abrir el CRM. No crea una segunda mientras la primera siga sin resolver.
+const MINUTOS_AGENTE_CAIDO = 20;
+
+app.get('/api/cron/vigilar-agente-netsuite', ar(async (req, res) => {
+  if (!process.env.CRON_SECRET || req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
+    return res.status(401).json({ error: 'No autorizado' });
+  }
+
+  const conexion = await db.prepare(`
+    SELECT actualizado_en, EXTRACT(EPOCH FROM (now() - actualizado_en)) / 60 AS minutos
+    FROM agente_netsuite_conexion WHERE id = 1
+  `).get();
+  if (!conexion || !conexion.actualizado_en) {
+    return res.json({ caido: false, aviso: 'El agente nunca se ha registrado.' });
+  }
+
+  const minutosDesdeUltimoRegistro = Math.round(Number(conexion.minutos));
+  if (minutosDesdeUltimoRegistro < MINUTOS_AGENTE_CAIDO) {
+    return res.json({ caido: false, minutosDesdeUltimoRegistro });
+  }
+
+  const nombreTarea = 'Agente NetSuite caído - revisar la Mac';
+  const yaExiste = await db.prepare('SELECT id_pendiente FROM pendientes WHERE nombre = ?').get(nombreTarea);
+  if (yaExiste) {
+    return res.json({ caido: true, minutosDesdeUltimoRegistro, aviso: 'Ya hay una tarea sin resolver.' });
+  }
+
+  const id = await generarIdPendiente();
+  const { hoy } = await db.prepare("SELECT (CURRENT_DATE)::text AS hoy").get();
+  await db.prepare('INSERT INTO pendientes (id_pendiente, nombre, fecha_compromiso) VALUES (?, ?, ?)').run(id, nombreTarea, hoy);
+  await sincronizarCreacionPendienteGoogle({ id_pendiente: id, nombre: nombreTarea, fecha_compromiso: hoy });
+
+  res.json({ caido: true, minutosDesdeUltimoRegistro, tareaCreada: id });
+}));
+
 // Middleware final de manejo de errores (rutas envueltas con ar()).
 app.use((err, req, res, next) => {
   console.error(err);

@@ -6356,18 +6356,24 @@ app.get('/api/cron/seguimiento', ar(async (req, res) => {
   res.json({ creadas, revisados: { negocios: negocios.length, cotizaciones: cotizaciones.length } });
 }));
 
-// ---------- Vigilante del agente NetSuite (Vercel Cron) ----------
+// ---------- Vigilante del agente NetSuite (disparado por GitHub Actions) ----------
 // El agente corre en la Mac de Ramon y registra su URL vigente cada 5 min (ver
 // tunel_agente_netsuite.js). Varias veces (2026-11-25, 26, 27 y 30) la Mac se quedo sin energia
 // (sueno repetido o apagado total por bateria agotada) y nadie se enteraba hasta toparse con "El
-// servicio del agente NetSuite no esta respondiendo" al usar el boton "Actualizar". Este chequeo
-// corre DESDE Vercel (no depende de que la Mac este prendida) y, si el ultimo registro es
-// demasiado viejo, crea una Tarea (Pendiente, sincronizada a Google Tasks si esta conectado) para
-// enterarse sin tener que abrir el CRM. No crea una segunda mientras la primera siga sin resolver.
+// servicio del agente NetSuite no esta respondiendo" al usar el boton "Actualizar". Este endpoint
+// corre en Vercel (no depende de que la Mac este prendida) y, si el ultimo registro es demasiado
+// viejo, crea una Tarea (Pendiente, sincronizada a Google Tasks si esta conectado) para enterarse
+// sin tener que abrir el CRM. No crea una segunda mientras la primera siga sin resolver.
+// Se dispara desde .github/workflows/vigilar-agente-netsuite.yml (cada 20 min) y no desde Vercel
+// Cron porque el plan Hobby de Vercel solo permite crons 1x/dia.
+// Vercel Hobby solo permite crons 1x/dia (ver vercel.json), insuficiente para esto - lo dispara
+// un workflow de GitHub Actions cada 20 min en su lugar (.github/workflows/vigilar-agente-
+// netsuite.yml). Usa AGENTE_NETSUITE_SECRET (no CRON_SECRET) porque ya existe y ya se conoce su
+// valor en ambos lados (Vercel y este repo) sin tener que rotar el secreto de los crons reales.
 const MINUTOS_AGENTE_CAIDO = 20;
 
 app.get('/api/cron/vigilar-agente-netsuite', ar(async (req, res) => {
-  if (!process.env.CRON_SECRET || req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.AGENTE_NETSUITE_SECRET || req.headers.authorization !== `Bearer ${process.env.AGENTE_NETSUITE_SECRET}`) {
     return res.status(401).json({ error: 'No autorizado' });
   }
 

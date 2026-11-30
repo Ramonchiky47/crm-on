@@ -1,0 +1,22 @@
+name: Vigilar agente NetSuite
+
+# Llama a /api/cron/vigilar-agente-netsuite cada 20 min. El plan Hobby de Vercel solo permite
+# crons 1x/dia, insuficiente para esto (la Mac que corre el agente se ha quedado sin energia -
+# sueno repetido o apagado total por bateria agotada - varias veces, y nadie se enteraba hasta
+# toparse con "El servicio del agente NetSuite no esta respondiendo" al usar "Actualizar"). Este
+# workflow corre en GitHub, no en la Mac ni en Vercel, asi que sigue funcionando aunque ambos esten
+# caidos.
+on:
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch: {}
+
+jobs:
+  vigilar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Llamar al endpoint de vigilancia
+        run: |
+          curl -sS -f \
+            -H "Authorization: Bearer ${{ secrets.AGENTE_NETSUITE_SECRET }}" \
+            https://crm-on.vercel.app/api/cron/vigilar-agente-netsuite

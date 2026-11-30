@@ -16,7 +16,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Llamar al endpoint de vigilancia
+        env:
+          SECRETO: ${{ secrets.AGENTE_NETSUITE_SECRET }}
         run: |
-          curl -sS -f \
-            -H "Authorization: Bearer ${{ secrets.AGENTE_NETSUITE_SECRET }}" \
-            https://crm-on.vercel.app/api/cron/vigilar-agente-netsuite
+          if [ -z "$SECRETO" ]; then
+            echo "Falta el secreto AGENTE_NETSUITE_SECRET en este repo (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          RESPUESTA=$(curl -sS -w '\n%{http_code}' \
+            -H "Authorization: Bearer $SECRETO" \
+            https://crm-on.vercel.app/api/cron/vigilar-agente-netsuite)
+          CODIGO=$(echo "$RESPUESTA" | tail -n1)
+          CUERPO=$(echo "$RESPUESTA" | sed '$d')
+          echo "Status: $CODIGO"
+          echo "Respuesta: $CUERPO"
+          if [ "$CODIGO" != "200" ]; then
+            echo "El endpoint no respondio 200 - revisa el secreto o el estado de /api/cron/vigilar-agente-netsuite."
+            exit 1
+          fi

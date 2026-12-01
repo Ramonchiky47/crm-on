@@ -1236,6 +1236,34 @@ th.num, td.num {
   line-height: 1;
 }
 
+/* Links "Ver"/"Ver / asociar" (Cotizaciones -> Contacto/Hotel-Local/Producto en Catalogos, cada
+   uno en pestana nueva): mismo look de boton mini que .btn-mini, pero son <a>, no <button>, asi
+   que no heredan el estilo base de "button" (fondo/color/radius) de mas arriba en este archivo. */
+.link-ver-asociado {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.6rem;
+  border-radius: 4px;
+  background: #1565c0;
+  color: white;
+  text-decoration: none;
+  font-size: 0.85rem;
+  font-weight: bold;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.link-ver-asociado:hover {
+  opacity: 0.9;
+}
+
+.lista-links-asociados {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
 .modal-caja-chica {
   max-width: 360px;
 }

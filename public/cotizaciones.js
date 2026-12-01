@@ -646,6 +646,31 @@ const cotizacionFechaSeguimiento = document.getElementById('cotizacion-fecha-seg
 const cotizacionObservaciones = document.getElementById('cotizacion-observaciones');
 const tablaPartidas = document.getElementById('tabla-partidas');
 const datalistProductos = document.getElementById('lista-productos');
+const linkVerContacto = document.getElementById('link-ver-contacto');
+const listaLinksDestinos = document.getElementById('links-ver-destinos');
+
+// Mientras se captura/edita una cotizacion, deja abrir en una pestaña nueva el Contacto o
+// Hotel(es)/Local(es) ya elegidos (en sus paginas propias, contacto-detalle.html/
+// destino-detalle.html - las mismas que usa Catalogos) para poder asociarles mas cosas (otro
+// Hotel/Local a un Contacto, otra Empresa/Grupo/Cadena a un Hotel/Local, etc.) sin perder el
+// progreso de la cotizacion que se esta editando en esta misma pestaña. Hay que llamarla despues
+// de CUALQUIER cambio a cotizacionContacto.value o a la seleccion de cotizacionDestino, ya que
+// asignar .value por JS (a diferencia de que el usuario elija a mano) no dispara 'change'.
+function actualizarLinksAsociados() {
+  if (cotizacionContacto.value) {
+    linkVerContacto.href = `contacto-detalle.html?id=${encodeURIComponent(cotizacionContacto.value)}`;
+    linkVerContacto.hidden = false;
+  } else {
+    linkVerContacto.hidden = true;
+  }
+
+  listaLinksDestinos.innerHTML = [...cotizacionDestino.selectedOptions].map((o) => `
+    <a href="destino-detalle.html?id=${encodeURIComponent(o.value)}" target="_blank" rel="noopener" class="link-ver-asociado">${escaparHtml(o.textContent)} ↗</a>
+  `).join('');
+}
+
+cotizacionContacto.addEventListener('change', actualizarLinksAsociados);
+cotizacionDestino.addEventListener('change', actualizarLinksAsociados);
 
 // Marca en rojo el contorno de cualquier campo de la Captura de cotizaciones que no tenga
 // captura todavia; en cuanto se llena vuelve al color normal. Observaciones queda fuera de
@@ -1084,6 +1109,7 @@ function replicarContactoYDestinoDeNegocio(negocioId) {
     const opt = [...cotizacionDestino.options].find((o) => o.value === String(destinos[0].id_destino));
     if (opt) opt.selected = true;
   }
+  actualizarLinksAsociados();
 }
 
 function activarFiltroNegocio(id, nombre) {
@@ -1265,12 +1291,15 @@ function pillEstatusPartida(codigo) {
 
 function renderizarPartidas() {
   const sinMoneda = !cotizacionMoneda.value;
-  tablaPartidas.innerHTML = partidas.map((it, i) => `
+  tablaPartidas.innerHTML = partidas.map((it, i) => {
+    const productoExiste = Boolean(it.producto_item) && productosCache.some((p) => p.item === it.producto_item);
+    return `
     <div class="fila-producto" data-index="${i}">
       <div class="fp-principal">
         <span class="campo-con-boton">
           <input type="text" class="partida-producto" list="lista-productos" placeholder="Código" value="${escaparHtml(it.producto_item || '')}" ${sinMoneda ? 'disabled title="Selecciona primero la Moneda"' : ''} />
-          <button type="button" class="btn-mini btn-nuevo-producto-partida" data-index="${i}" title="Este código no existe en el catálogo, créalo" ${!it.producto_item || productosCache.some((p) => p.item === it.producto_item) ? 'hidden' : ''}>+</button>
+          <button type="button" class="btn-mini btn-nuevo-producto-partida" data-index="${i}" title="Este código no existe en el catálogo, créalo" ${!productoExiste ? '' : 'hidden'}>+</button>
+          <a href="catalogos.html?tab=productos&amp;verItem=${encodeURIComponent(it.producto_item || '')}" target="_blank" rel="noopener" class="link-ver-asociado" ${productoExiste ? '' : 'hidden'} title="Abrir este producto en Catálogos">Ver</a>
         </span>
         <input type="number" class="partida-cantidad" step="1" min="0" value="${it.cantidad || ''}" />
         <input type="number" class="partida-precio" step="0.01" min="0" value="${it.precio_unitario || ''}" />
@@ -1286,7 +1315,8 @@ function renderizarPartidas() {
         ${cotizacionId.value ? `<button type="button" class="btn-mini btn-solicitar-proveedor" data-index="${i}" title="Pedir precio y tiempo de entrega a un proveedor">Solicitar cotización</button>` : ''}
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 }
 
 function calcularResumen() {
@@ -1480,6 +1510,7 @@ async function restaurarCotizacionPendienteProducto() {
     cotizacionContacto.value = d.contacto_id || '';
     poblarSelectMultiple(cotizacionDestino, destinosCache, 'id_destino', 'destino');
     marcarSeleccionMultiple(cotizacionDestino, new Set((d.destino_ids || []).map(String)));
+    actualizarLinksAsociados();
     cotizacionRepresentante.value = d.representante_id || '';
     cotizacionMoneda.value = d.moneda || '';
     cotizacionEtapa.value = d.etapa || 'Pendiente';
@@ -1906,6 +1937,7 @@ function limpiarFormCotizacion() {
   // que una cotizacion nueva siempre arranque sin ese filtro heredado.
   poblarSelect(cotizacionContacto, contactosCache, 'id_contacto', 'nombre_completo_correo');
   poblarSelectMultiple(cotizacionDestino, destinosCache, 'id_destino', 'destino');
+  actualizarLinksAsociados();
   actualizarLimiteDescuento();
   partidas = [];
   renderizarPartidas();
@@ -2099,6 +2131,7 @@ function cargarCotizacionEnFormulario(c) {
   cotizacionContacto.value = c.contacto_id || '';
   poblarSelectMultiple(cotizacionDestino, destinosCache, 'id_destino', 'destino');
   marcarSeleccionMultiple(cotizacionDestino, new Set((c.destinos || []).map((d) => String(d.id_destino))));
+  actualizarLinksAsociados();
   cotizacionRepresentante.value = c.representante_id || '';
   cotizacionMoneda.value = c.moneda;
   cotizacionEtapa.value = c.etapa || 'Negociacion';
@@ -2168,6 +2201,7 @@ async function clonarCotizacion(id) {
   cotizacionContacto.value = c.contacto_id || '';
   poblarSelectMultiple(cotizacionDestino, destinosCache, 'id_destino', 'destino');
   marcarSeleccionMultiple(cotizacionDestino, new Set((c.destinos || []).map((d) => String(d.id_destino))));
+  actualizarLinksAsociados();
   cotizacionRepresentante.value = c.representante_id || '';
   cotizacionMoneda.value = c.moneda;
   cotizacionDescuentoTipo.value = c.descuento_tipo === 'monto' ? 'monto' : 'porcentaje';
@@ -3117,6 +3151,7 @@ promesaAuth.then(async (sesion) => {
       const opt = [...cotizacionDestino.options].find((o) => o.value === String(destinoIdUrl));
       if (opt) opt.selected = true;
     }
+    actualizarLinksAsociados();
   }
 
   suscribirTiempoReal(['negocios'], () => { poblarSelectsNegocio(); cargarNegocios(); });

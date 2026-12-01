@@ -1843,6 +1843,13 @@ if (codigoDesdeCotizacion) {
   productoItem.value = codigoDesdeCotizacion;
 }
 
+// Si se llega desde el link "Ver" de un producto YA elegido en una partida de Cotizaciones: abre
+// su edicion para poder asociarle mas datos (Categoria/Linea/Marca). A diferencia del caso de
+// arriba, aqui hay que esperar a que poblarSelectsProducto() ya haya llenado esos 3 selects (ver
+// mas abajo, dentro de promesaAuth.then) antes de intentar seleccionar el valor del producto, o
+// se pierde silenciosamente.
+const verItemUrl = parametrosProductoUrl.get('verItem');
+
 function poblarSelect(select, lista, valor, texto, valorActual) {
   const actual = valorActual || select.value;
   select.innerHTML = '<option value="">-- Selecciona --</option>' + lista.map((item) => `
@@ -2176,6 +2183,32 @@ formProducto.addEventListener('submit', async (e) => {
 
 btnCancelarProducto.addEventListener('click', limpiarFormProducto);
 
+// Reusada por el click en "Editar" de la tabla y por el link "Ver" que agrega Cotizaciones en
+// cada producto ya elegido de una partida (catalogos.html?tab=productos&verItem=<item>, ver
+// abajo), para poder asociarle mas datos (Categoria/Linea/Marca) sin perder el progreso de la
+// cotizacion que se sigue editando en la otra pestaña.
+async function abrirEdicionProductoPorItem(item) {
+  const res = await fetch(`/api/productos?q=${encodeURIComponent(item)}`);
+  const productos = await res.json();
+  const p = productos.find((x) => x.item === item);
+  if (!p) return;
+
+  productoItemOriginal.value = p.item;
+  productoItem.value = p.item;
+  productoItem.readOnly = !esAdminActual;
+  productoDescripcion.value = p.descripcion || '';
+  productoCategoria.value = p.categoria_id || '';
+  productoLinea.value = p.linea_id || '';
+  productoMarca.value = p.marca_id || '';
+  productoPrecioUsd.value = p.precio_usd;
+  productoPrecioMxn.value = p.precio_mxn !== null ? p.precio_mxn : '';
+
+  btnGuardarProducto.textContent = 'Guardar cambios';
+  btnCancelarProducto.hidden = false;
+  abrirFormProducto();
+  productoDescripcion.focus();
+}
+
 tablaProductos.addEventListener('click', async (e) => {
   const item = e.target.dataset.id;
   if (!item) return;
@@ -2186,25 +2219,7 @@ tablaProductos.addEventListener('click', async (e) => {
   }
 
   if (e.target.classList.contains('btn-editar')) {
-    const res = await fetch(`/api/productos?q=${encodeURIComponent(item)}`);
-    const productos = await res.json();
-    const p = productos.find((x) => x.item === item);
-    if (!p) return;
-
-    productoItemOriginal.value = p.item;
-    productoItem.value = p.item;
-    productoItem.readOnly = !esAdminActual;
-    productoDescripcion.value = p.descripcion || '';
-    productoCategoria.value = p.categoria_id || '';
-    productoLinea.value = p.linea_id || '';
-    productoMarca.value = p.marca_id || '';
-    productoPrecioUsd.value = p.precio_usd;
-    productoPrecioMxn.value = p.precio_mxn !== null ? p.precio_mxn : '';
-
-    btnGuardarProducto.textContent = 'Guardar cambios';
-    btnCancelarProducto.hidden = false;
-    abrirFormProducto();
-    productoDescripcion.focus();
+    await abrirEdicionProductoPorItem(item);
   }
 
   if (e.target.classList.contains('btn-clonar')) {
@@ -2620,7 +2635,9 @@ promesaAuth.then((sesion) => {
   cargarCategorias();
   cargarLineas();
   cargarMarcas();
-  poblarSelectsProducto();
+  poblarSelectsProducto().then(() => {
+    if (verItemUrl) abrirEdicionProductoPorItem(verItemUrl);
+  });
   cargarProductos();
   cargarEtapasNegocio();
   cargarActividades();

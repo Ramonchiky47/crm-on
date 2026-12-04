@@ -28,6 +28,7 @@
 
 const { spawn } = require('child_process');
 const https = require('https');
+const dns = require('dns');
 const { URL } = require('url');
 
 const SECRETO = (process.env.AGENTE_NETSUITE_SECRET || '').trim();
@@ -81,7 +82,7 @@ function marca() {
 
 // Pega directo a la URL PUBLICA (no a 127.0.0.1): asi el chequeo es representativo de lo que
 // realmente experimenta el frontend/CRM, no solo de si el agente local sigue vivo.
-function comprobarSalud(urlBase) {
+function pegarleAlEndpointDeSalud(urlBase) {
   return new Promise((resolve, reject) => {
     const destino = new URL(`${urlBase}/health`);
     const req = https.get(
@@ -102,6 +103,28 @@ function comprobarSalud(urlBase) {
     );
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', reject);
+  });
+}
+
+// Confirmado el 2026-12-04: el getaddrinfo nativo de esta Mac (lo que usa https.get/fetch de
+// Node por debajo) a veces falla con ENOTFOUND para un subdominio *.trycloudflare.com recien
+// creado, AUNQUE el registro DNS ya exista y sea resoluble desde el resto de internet (confirmado
+// con dns.resolve4, que consulta el protocolo DNS directo en vez del resolutor nativo del SO, y
+// con nslookup contra 8.8.8.8). Es una falla LOCAL del resolutor de esta Mac, no del tunel.
+//
+// Sin este resguardo, el vigilante reiniciaba el tunel por una falsa alarma local (el tunel
+// seguia perfectamente sano para el frontend/Vercel, que resuelve el nombre desde su propia red,
+// no desde esta Mac) - un efecto contrario al que se busca con el vigilante.
+function comprobarSalud(urlBase) {
+  return pegarleAlEndpointDeSalud(urlBase).catch((err) => {
+    if (err.code !== 'ENOTFOUND') throw err;
+    const hostname = new URL(urlBase).hostname;
+    return new Promise((resolve, reject) => {
+      dns.resolve4(hostname, (errDns) => {
+        if (errDns) return reject(err); // tambien falla por DNS puro: si es un fallo real.
+        resolve(); // DNS puro si resuelve: falla local de getaddrinfo, no cuenta como caido.
+      });
+    });
   });
 }
 

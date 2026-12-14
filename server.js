@@ -5587,8 +5587,9 @@ app.post('/api/facturacion/importar-excel-netsuite', requirePermiso('facturacion
 
 // Reporte "Informe de ordenes de venta por articulo, PO y Cantidades" (paso 4 del agente de
 // NetSuite): trae varias filas por orden (una por articulo), con el numero de orden de NetSuite
-// en la columna 8 ("Numero de documento", ej. SO6390) y el PO del proveedor en la columna 9
-// ("Nº de orden (proveedor)", ej. PO5624). Columnas fijas por posicion, igual que el resto de
+// en la columna 8 ("Numero de documento", ej. SO6390), el PO del proveedor en la columna 9
+// ("Nº de orden (proveedor)", ej. PO5624) y el vendedor en la columna 14 ("Representante de
+// ventas principal: Nombre (agrupado)"). Columnas fijas por posicion, igual que el resto de
 // los parsers de NetSuite en este archivo.
 async function netsuitePoXlsxARegistros(buffer) {
   const workbook = new ExcelJS.Workbook();
@@ -5614,47 +5615,65 @@ async function netsuitePoXlsxARegistros(buffer) {
     registros.push({
       numero_documento: numeroDocumento,
       po: celdaXlsxATexto(fila.getCell(9).value, false) || null,
+      representante_ventas: celdaXlsxATexto(fila.getCell(14).value, false) || null,
     });
   }
   return registros;
 }
 
-// Complementa numero_oc (PO) en Ordenes a partir de ese reporte: una orden puede traer mas de un
-// PO distinto entre sus articulos, asi que se concatenan con " / " (no se puede elegir uno solo
-// sin perder informacion). Nunca sobreescribe un numero_oc que ya tenia algo capturado - solo
-// llena huecos, a mano o de otra carga.
+// Complementa numero_oc (PO) y representante_ventas en Ordenes a partir de ese reporte: una orden
+// puede traer mas de un PO distinto entre sus articulos, asi que se concatenan con " / " (no se
+// puede elegir uno solo sin perder informacion); numero_oc nunca sobreescribe un valor que ya
+// tenia algo capturado (a mano o de otra carga), pero representante_ventas si se actualiza siempre
+// con lo que diga NetSuite - no tiene campo propio en el formulario, asi que no hay nada "a mano"
+// que proteger, y si cambia el vendedor asignado en NetSuite se quiere reflejar aqui.
 async function procesarRegistrosPoOrdenes(db, registros) {
   const posPorOrden = new Map();
+  const representantePorOrden = new Map();
   for (const r of registros) {
     if (!posPorOrden.has(r.numero_documento)) posPorOrden.set(r.numero_documento, new Set());
     if (r.po) posPorOrden.get(r.numero_documento).add(r.po);
+    if (r.representante_ventas && !representantePorOrden.has(r.numero_documento)) {
+      representantePorOrden.set(r.numero_documento, r.representante_ventas);
+    }
   }
 
   const errores = [];
   let actualizadas = 0;
   let omitidas = 0;
   let sinOrden = 0;
+  let representantesActualizados = 0;
 
-  for (const [ordenId, posSet] of posPorOrden) {
-    if (!posSet.size) continue;
-    const po = [...posSet].sort().join(' / ');
+  const idsOrdenes = new Set([...posPorOrden.keys(), ...representantePorOrden.keys()]);
+  for (const ordenId of idsOrdenes) {
+    const posSet = posPorOrden.get(ordenId);
+    const po = posSet && posSet.size ? [...posSet].sort().join(' / ') : null;
+    const representante = representantePorOrden.get(ordenId) || null;
     try {
-      const info = await db.prepare(
-        "UPDATE ordenes SET numero_oc = ? WHERE id = ? AND (numero_oc IS NULL OR numero_oc = '')"
-      ).run(po, ordenId);
-      if (info.changes) {
-        actualizadas++;
-      } else if (await db.prepare('SELECT 1 FROM ordenes WHERE id = ?').get(ordenId)) {
-        omitidas++;
-      } else {
-        sinOrden++;
+      if (po) {
+        const info = await db.prepare(
+          "UPDATE ordenes SET numero_oc = ? WHERE id = ? AND (numero_oc IS NULL OR numero_oc = '')"
+        ).run(po, ordenId);
+        if (info.changes) {
+          actualizadas++;
+        } else if (await db.prepare('SELECT 1 FROM ordenes WHERE id = ?').get(ordenId)) {
+          omitidas++;
+        } else {
+          sinOrden++;
+        }
+      }
+      if (representante) {
+        const info = await db.prepare(
+          'UPDATE ordenes SET representante_ventas = ? WHERE id = ? AND representante_ventas IS DISTINCT FROM ?'
+        ).run(representante, ordenId, representante);
+        if (info.changes) representantesActualizados++;
       }
     } catch (e) {
       errores.push({ orden: ordenId, error: e.message });
     }
   }
 
-  return { ordenesConPo: posPorOrden.size, actualizadas, omitidas, sinOrden, errores };
+  return { ordenesConPo: posPorOrden.size, actualizadas, omitidas, sinOrden, representantesActualizados, errores };
 }
 
 app.post('/api/ordenes/importar-po-netsuite', requirePermiso('ordenes', 'editar'), ar(async (req, res) => {

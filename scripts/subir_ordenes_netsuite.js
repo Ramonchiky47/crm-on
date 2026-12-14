@@ -94,6 +94,7 @@ async function subirArchivo(baseUrl, cookie, endpoint, rutaArchivo) {
       console.log(`numero_oc completado: ${resultado.actualizadas}`);
       console.log(`Ya tenían numero_oc (sin tocar): ${resultado.omitidas}`);
       console.log(`Sin esa orden en el CRM: ${resultado.sinOrden}`);
+      console.log(`Representante de ventas actualizado: ${resultado.representantesActualizados}`);
     } else {
       console.log(`Nuevas: ${resultado.insertadas}`);
       if ('actualizadas' in resultado) console.log(`Actualizadas: ${resultado.actualizadas}`);

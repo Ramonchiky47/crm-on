@@ -931,7 +931,17 @@ def descargar_reporte_runner(page, num_paso: int, titulo: str, url: str, desde: 
         "img[src*='xls' i]",
     ]
 
+    # Reportes mas pesados (p.ej. cr=327 cerca de fin de año, con mas meses de PO/cantidades que
+    # procesar) pueden tardar bastante en terminar de generarse del lado de NetSuite despues del
+    # clic en #refresh. Un chequeo instantaneo aqui (count()/is_visible() sin esperar) los daba
+    # por "sin boton" mientras el reporte seguia renderizando, y expect_download() se quedaba
+    # esperando una descarga que nunca arrancaba porque nunca se le dio clic a nada - de ahi el
+    # timeout de 6 min repetido en cr=327. wait_for_selector() SI espera a que el reporte termine.
     boton_encontrado = None
+    try:
+        page.wait_for_selector(", ".join(selectores_excel), state="visible", timeout=90000)
+    except Exception:
+        pass
     for sel in selectores_excel:
         loc = page.locator(sel).first
         if loc.count() > 0 and loc.is_visible():
